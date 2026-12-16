@@ -1,3 +1,6 @@
+v2.1.10
+- Updated npm packages
+
 v2.1.9
 - Fixed issue with cross-spawn sync reference 
 
