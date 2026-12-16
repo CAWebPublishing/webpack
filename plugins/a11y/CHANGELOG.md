@@ -1,3 +1,6 @@
+v2.1.10
+- Fixed issue with cross-spawn sync reference 
+
 v2.1.9
 - Updated npm packages
 - Fixed cross-spawn import statement

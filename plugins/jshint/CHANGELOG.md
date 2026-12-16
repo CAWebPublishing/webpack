@@ -1,3 +1,6 @@
+v2.1.9
+- Fixed issue with cross-spawn sync reference 
+
 v2.1.8
 - Fixed cross-spawn import statement
 

@@ -3,7 +3,7 @@
 /**
  * External dependencies
  */
-import { spawn } from 'cross-spawn';
+import { spawnSync } from 'cross-spawn';
 import path from 'path';
 import { isUrl } from 'check-valid-url';
 import fs from 'fs';
@@ -155,7 +155,7 @@ class CAWebA11yPlugin {
       if( isValid ){
        
         // we run the accessibility-checker CLI
-        let {stderr, stdout}  = spawn.sync( 
+        let {stderr, stdout}  = spawnSync( 
           path.resolve(require.resolve('accessibility-checker'), '..', '..' , 'bin', 'achecker.js'),
           acheckerArgs,
           {

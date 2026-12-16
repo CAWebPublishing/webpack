@@ -4,20 +4,16 @@
  * External dependencies
  */
 import { sync as resolveBin } from 'resolve-bin';
-import { spawn } from 'cross-spawn';
+import { spawnSync } from 'cross-spawn';
 
-import path, { resolve } from 'path';
+import path from 'path';
 import fs from 'fs';
 import deepmerge from 'deepmerge';
-import chalk from 'chalk';
 import { fileURLToPath, URL } from 'url';
 
 // default configuration
 import {default as DefaultConfig} from './css-audit.config.js';
 
-const boldWhite = chalk.bold.white;
-const boldGreen = chalk.bold.green;
-const boldBlue = chalk.bold.hex('#03a7fc');
 const currentPath = path.dirname(fileURLToPath(import.meta.url));
 
 const pluginName = 'CAWebCSSAuditPlugin';
@@ -165,7 +161,7 @@ class CAWebCSSAuditPlugin {
        */
       auditArgs.push( `--filename=${path.basename(process.cwd())}` ); 
 
-      let { stdout, stderr } = spawn.sync( 
+      let { stdout, stderr } = spawnSync( 
         'node',
         [
           resolveBin(currentPath, {executable: 'auditor'}),
