@@ -3,7 +3,7 @@
 /**
  * External dependencies
  */
-import { spawn } from 'cross-spawn';
+import { spawnSync } from 'cross-spawn';
 import path from 'path';
 import fs from 'fs';
 import deepmerge from 'deepmerge';
@@ -196,7 +196,7 @@ class CAWebJSHintPlugin {
         path.join(currentPath, 'reporter.cjs')
       ]
 
-      let { stdout, stderr } = spawn.sync( 
+      let { stdout, stderr } = spawnSync( 
         'jshint',
         [
           ...files,
