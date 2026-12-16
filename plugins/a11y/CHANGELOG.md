@@ -1,3 +1,7 @@
+v2.1.9
+- Updated npm packages
+- Fixed cross-spawn import statement
+
 v2.1.8
 - Updated npm packages
 - Removed commented code

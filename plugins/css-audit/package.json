@@ -1,6 +1,6 @@
 {
   "name": "@caweb/css-audit-webpack-plugin",
-  "version": "2.1.7",
+  "version": "2.1.8",
   "description": "CAWebPublishing Webpack Plugin to run WordPress CSS Audit",
   "type": "module",
   "main": "index.js",
@@ -41,7 +41,6 @@
   },
   "dependencies": {
     "@caweb/webpack": "^2.0.17",
-    "chalk": "^6.0.0",
     "cross-spawn": "^7.0.6",
     "deepmerge": "^4.3.1",
     "resolve-bin": "^1.0.1"
