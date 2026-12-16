@@ -1,3 +1,8 @@
+v2.1.8
+- Updated npm packages
+- Removed chalk dependency
+- Fixed cross-spawn import statement 
+
 v2.1.7
 - Updated npm packages
 - Removed commented code

@@ -3,13 +3,12 @@
 /**
  * External dependencies
  */
-import spawn from 'cross-spawn';
+import { spawn } from 'cross-spawn';
 import path from 'path';
-import { isUrl, isValidUrl } from 'check-valid-url';
+import { isUrl } from 'check-valid-url';
 import fs from 'fs';
 import deepmerge from 'deepmerge';
-import chalk from 'chalk';
-import { fileURLToPath, URL, pathToFileURL } from 'url';
+import { URL } from 'url';
 import { createRequire } from 'module';
 
 /**

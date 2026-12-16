@@ -4,7 +4,7 @@
  * External dependencies
  */
 import { sync as resolveBin } from 'resolve-bin';
-import spawn from 'cross-spawn';
+import { spawn } from 'cross-spawn';
 
 import path, { resolve } from 'path';
 import fs from 'fs';

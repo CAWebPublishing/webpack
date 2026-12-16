@@ -46,8 +46,8 @@
   },
   "devDependencies": {
     "@caweb/html-webpack-plugin": "^2.1.20",
-    "webpack": "^5.112.2",
-    "webpack-cli": "^7.3.1"
+    "webpack": "^5.113.0",
+    "webpack-cli": "^7.3.3"
   },
   "allowScripts": {
     "core-js@3.51.0": true,
