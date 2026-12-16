@@ -1,6 +1,6 @@
 {
   "name": "@caweb/a11y-webpack-plugin",
-  "version": "2.1.9",
+  "version": "2.1.10",
   "description": "CAWebPublishing Webpack Plugin to run Accessibility Scans",
   "type": "module",
   "main": "index.js",
@@ -47,7 +47,7 @@
   "allowScripts": {
     "accessibility-checker@4.0.36": true,
     "core-js@3.51.0": true,
-    "chromedriver@159.0.0": true,
+    "chromedriver@159.0.1": true,
     "puppeteer@25.19.0": true,
     "@parcel/watcher@2.6.0": true
   }
