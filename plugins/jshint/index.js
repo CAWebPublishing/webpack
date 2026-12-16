@@ -3,20 +3,16 @@
 /**
  * External dependencies
  */
-import spawn from 'cross-spawn';
+import { spawn } from 'cross-spawn';
 import path from 'path';
 import fs from 'fs';
 import deepmerge from 'deepmerge';
-import chalk from 'chalk';
 import { fileURLToPath, URL } from 'url';
 import { createRequire } from 'module';
 
 // default configuration
 import {default as DefaultConfig} from './jshint.config.js';
 
-const boldWhite = chalk.bold.white;
-const boldGreen = chalk.bold.green;
-const boldBlue = chalk.bold.hex('#03a7fc');
 const currentPath = path.dirname(fileURLToPath(import.meta.url));
 
 const require = createRequire(import.meta.url);
