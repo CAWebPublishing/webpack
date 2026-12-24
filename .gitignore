@@ -1,65 +1,42 @@
-# Development files
-*~
+# Dependencies
+node_modules/
+
+# Build & package outputs
+dist/
+build/
+*.tgz
+*.tsbuildinfo
+
+# we can add this back once we've fully tested
+.github/*
+!.github/copilot-instructions.md
+
+# Logs
+logs/
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+
+# Test coverage & caches
+coverage/
+.nyc_output/
+.cache/
+.eslintcache
+.stylelintcache
+
+# Environment & local overrides
+.env.*
+!.env.example
+
+# Editor & OS files
 .DS_Store
-.svn
-.cvs
-*.bak
-*.swp
 Thumbs.db
-node_modules
-private
-
-# the root doesn't need audit, build, public, or src folders
-build
-public
-src
-audits
-
-# directories used by the template for testing purposes only
-content
-media
-patterns
-semantics
-build
-
-# plugins can have build, src directories.
-!plugins\/**\/src
-
-# ignore the .customrc files
-.customrc
-
-# large/disallowed file types
-# a CDN should be used for these
-*\.tgz
-*\.hqx
-*\.bin
-*\.exe
-*\.dll
-*\.deb
-*\.dmg
-*\.iso
-*\.img
-*\.msi
-*\.msp
-*\.msm
-*\.mid
-*\.midi
-*\.kar
-*\.mp3
-*\.ogg
-*\.m4a
-*\.ra
-*\.3gpp
-*\.3gp
-*\.mp4
-*\.mpeg
-*\.mpg
-*\.mov
-*\.webm
-*\.flv
-*\.m4v
-*\.mng
-*\.asx
-*\.asf
-*\.wmv
-*\.avi
+Desktop.ini
+.vscode/*
+!.vscode/extensions.json
+!.vscode/settings.json
+.idea/
+*.swp
+*.swo
