@@ -1,3 +1,0 @@
-[submodule "css-audit"]
-	path = plugins/css-audit/bin/auditor
-	url = https://github.com/WordPress/css-audit
