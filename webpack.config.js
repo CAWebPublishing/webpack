@@ -1,267 +1,300 @@
-/**
- * WebPack Configuration for California Department of Technology
- * 
- * Utilizes WordPress Scripts Webpack configuration as base.
- *  
- * @link https://webpack.js.org/configuration/
- */
-
-/**
- * External Dependencies
- */
-import baseConfig from './webpack.wp.config.js';
-
-import fs from 'fs';
-import path from 'path';
-import { fileURLToPath } from 'url';
-
-// webpack plugins
-import { merge } from 'webpack-merge';
+import fs from 'node:fs';
+import path from 'node:path';
+import { createRequire } from 'node:module';
+import MiniCssExtractPlugin from 'mini-css-extract-plugin';
+import posthtmlInclude from 'posthtml-include';
 import CssMinimizerPlugin from 'css-minimizer-webpack-plugin';
+import TerserPlugin from 'terser-webpack-plugin';
+import * as sass from 'sass';
 
-/**
- * Internal dependencies
-*/
-import { getArgVal } from './lib/args.js';
-import handlebarsLoaderOptions from './lib/loader.js';
-import { addToServer, getServer, updateTarget } from './lib/server.js';
+export { default as CopyWebpackPlugin } from 'copy-webpack-plugin';
 
-// determine the webpack command
-const webpackCommand = 'build' === process.argv[2] ? 'build' : 'serve' ;
+const require = createRequire(import.meta.url);
 
-// this is the path to this current file
-const currentPath = path.dirname(fileURLToPath(import.meta.url));
-
-// this is the path to the current project directory
-const appPath = process.cwd();
-
-// we read the caweb.json file if it exists
-let caweb = fs.existsSync( path.join(appPath, 'caweb.json') ) ? 
-  JSON.parse(fs.readFileSync(path.join(appPath, 'caweb.json'))) 
-  : {};
-
-let mode = getArgVal('mode', 'development');
-let isProduction = mode === 'production';
-let devServer = false;
-
-/**
- * DevServer is only added during 'serve' command
- * 
- * @see https://webpack.js.org/configuration/dev-server/
- */
-if( 'serve' === webpackCommand ){
-  // we use the caweb.json file to determine the site domain
-  if( caweb?.site?.domain ){
-    try {
-      let siteDomain = new URL(caweb.site.domain);
-
-      // only add the flags if the site domain is not localhost
-      if( 'localhost' !== siteDomain.hostname ){
-        let protocol = siteDomain.protocol.replace(':', '');
-
-        addToServer( 'host', siteDomain.hostname );
-        addToServer( 'server', protocol );
-        
-        // if the port is specified in the URL we use that. 
-        if( '' !== siteDomain.port ){
-          addToServer( 'port', siteDomain.port );
-        // if not specified we use the default port 80 for http and 443 for https 
-      } else {
-          if( 'http' === protocol ){
-              addToServer( 'port', 80 );
-          } else if( 'https' === protocol ){
-              addToServer( 'port', 443 );
-          }
-        }
-       
-        updateTarget( siteDomain.href );
-      }
-
-    } catch (e) {
-      console.error(`\x1b[31mInvalid URL in caweb.json site.domain: ${caweb.site.domain}\x1b[0m`);
-      console.error( '\x1b[31mEnsure the domain is a valid URL, e.g., https://example.com\x1b[0m' )
-    }
-    
-  }
-
-  // get the dev server config
-  devServer = getServer();
+function getProjectPaths({ rootDir = process.cwd(), srcDir = 'src', outputDir = 'build' } = {}) {
+  const root = path.resolve(rootDir);
+  return {
+    rootDir: root,
+    srcDir: path.resolve(root, srcDir),
+    outputDir: path.resolve(root, outputDir),
+    nodeModulesDir: path.join(root, 'node_modules'),
+  };
 }
 
-// main webpack configuration object
-let webpackConfig = {
-  entry: path.join( process.cwd(), 'src', 'index.js' ),
-  mode,
-  // target: 'web',
-  name: isProduction ? 'compressed' : 'uncompressed',
-  
-  /**
-   * Output Configuration
-   * @see https://webpack.js.org/configuration/output/
-  */
- output: {
-   filename: isProduction ? '[name].min.js' : '[name].js',
-   chunkFilename: isProduction ? '[name].min.js?v=[chunkhash]' : '[name].js?v=[chunkhash]',
-   pathinfo: false,
-   clean: isProduction,
-   path: path.resolve( process.cwd(), 'build' )
-  },
-  
-  /**
-   * Resolve Configuration
-   * 
-   * @see https://webpack.js.org/configuration/resolve/
-   */
-  resolve: {
-    extensions: ['.js', '.json'],
-  },
+export function createSharedResolve({ srcDir = getProjectPaths().srcDir, extraAliases = {} } = {}) {
+  return {
+    alias: {
+      '@src': srcDir,
+      '@components': path.join(srcDir, 'components'),
+      '@styles': path.join(srcDir, 'styles'),
+      ...extraAliases,
+    },
+    extensions: ['.js', '.jsx', '.json'],
+  };
+}
 
-  /**
-   * Optimization Configuration
-   * @see https://webpack.js.org/configuration/optimization/
-  */
- optimization: {
-   minimize: isProduction,
-   minimizer: [
-     isProduction ? new CssMinimizerPlugin({test: /\.min\.css$/}) : false
-    ].filter(Boolean),
-  },
-
-  // This option determine how different types of module within the project will be treated.
-  // @see https://webpack.js.org/configuration/module/
-  module:{
-    // This option sets up loaders for webpack configuration.
-    // Loaders allow webpack to process various types because by default webpack only
-    // understand JavaScript and JSON files.
-    // @see https://webpack.js.org/concepts/#loaders
-    rules: [
-      /**
-       * Default template loader for html is lodash, 
-       * lets switch to handlebars-loader
-       * @see https://github.com/pcardune/handlebars-loader
-       */
+export function createHtmlRule({ rootDir = getProjectPaths().srcDir } = {}) {
+  return {
+    test: /\.html$/i,
+    use: [
       {
-        test: /\.(html|handlebars|hbs)$/,
-        loader: 'handlebars-loader',
-        options: handlebarsLoaderOptions
+        loader: require.resolve('html-loader'),
+        options: { esModule: false },
       },
-      // Handle `.tsx` and `.ts` files.
       {
-        test: /\.tsx?$/,
-        exclude: /node_modules/,
-        use: [
-          {
-            loader: 'ts-loader',
-            options: {
-              happyPackMode: true,
-              transpileOnly: true,
+        loader: require.resolve('posthtml-loader'),
+        options: {
+          plugins: [posthtmlInclude({ root: rootDir })],
+        },
+      },
+    ],
+  };
+}
+
+export function createScssRule({
+  extractLoader = require.resolve('style-loader'),
+  srcDir = getProjectPaths().srcDir,
+  nodeModulesDir = getProjectPaths().nodeModulesDir,
+  sassOptions = {},
+} = {}) {
+  const { loadPaths = [], sassOptions: customSassOptions = {}, ...loaderOptions } = sassOptions;
+  const mergedLoadPaths = Array.from(
+    new Set([path.join(srcDir, 'styles'), nodeModulesDir, ...loadPaths])
+  );
+
+  return {
+    test: /\.s?css$/i,
+    use: [
+      require.resolve(extractLoader),
+      require.resolve('css-loader'),
+      {
+        loader: require.resolve('resolve-url-loader'),
+        options: { sourceMap: true },
+      },
+      {
+        loader: require.resolve('sass-loader'),
+        options: {
+          implementation: sass,
+          sourceMap: true,
+          ...loaderOptions,
+          sassOptions: {
+            quietDeps: true,
+            loadPaths: mergedLoadPaths,
+            silenceDeprecations: [
+              'global-builtin',
+              'import',
+              'color-functions',
+              'if-function',
+            ],
+            ...customSassOptions,
+          },
+        },
+      },
+    ],
+  };
+}
+
+export function createAssetRules() {
+  return [
+    {
+      test: /\.(woff|woff2|eot|ttf|otf)$/i,
+      type: 'asset/resource',
+      generator: { filename: 'fonts/[name][ext]' },
+    },
+    {
+      test: /\.svg$/i,
+      issuer: /\.(j|t)sx?$/,
+      type: 'asset/inline',
+    },
+    {
+      test: /\.svg$/i,
+      issuer: /\.s?css$/i,
+      type: 'asset/resource',
+      generator: { filename: 'fonts/[name][ext]' },
+    },
+    {
+      test: /\.(bmp|png|jpe?g|gif|webp)$/i,
+      type: 'asset/resource',
+      generator: { filename: 'images/[name][ext]' },
+    },
+  ];
+}
+
+export function createMarkdownRule() {
+  return { test: /\.md$/i, type: 'asset/source' };
+}
+
+export function getSharedModuleRules(options = {}) {
+  return [
+    createHtmlRule(options.html),
+    createScssRule(options.scss),
+    ...createAssetRules(),
+    createMarkdownRule(),
+  ];
+}
+
+export function createStorybookWebpackFinal(options = {}) {
+  return async (config) => {
+    const { srcDir, nodeModulesDir } = getProjectPaths(options);
+    config.module = config.module || {};
+    config.module.rules = config.module.rules || [];
+    config.module.rules = config.module.rules.map((rule) => {
+      if (
+        rule &&
+        typeof rule === 'object' &&
+        rule.test instanceof RegExp &&
+        (rule.test.test('.woff2') || rule.test.test('.svg'))
+      ) {
+        return {
+          ...rule,
+          exclude: [
+            ...(Array.isArray(rule.exclude) ? rule.exclude : rule.exclude ? [rule.exclude] : []),
+            srcDir,
+          ],
+        };
+      }
+      return rule;
+    });
+
+    config.module.rules.push(...getSharedModuleRules({
+      ...options,
+      html: { rootDir: srcDir, ...options.html },
+      scss: { srcDir, nodeModulesDir, ...options.scss },
+    }));
+    const sharedResolve = createSharedResolve({ srcDir, ...options.resolve });
+    config.resolve = {
+      ...config.resolve,
+      alias: { ...config.resolve?.alias, ...sharedResolve.alias },
+      extensions: Array.from(
+        new Set([...(config.resolve?.extensions || []), ...sharedResolve.extensions])
+      ),
+    };
+    return config;
+  };
+}
+
+class RemoveEmptySchemeScriptsPlugin {
+  apply(compiler) {
+    compiler.hooks.thisCompilation.tap('RemoveEmptySchemeScriptsPlugin', (compilation) => {
+      compilation.hooks.processAssets.tap(
+        {
+          name: 'RemoveEmptySchemeScriptsPlugin',
+          stage: compiler.webpack.Compilation.PROCESS_ASSETS_STAGE_OPTIMIZE_INLINE,
+        },
+        (assets) => {
+          for (const filename of Object.keys(assets)) {
+            if (/^colorschemes\/.+\.js(\.map)?$/.test(filename) || /\.LICENSE\.txt$/i.test(filename)) {
+              compilation.deleteAsset(filename);
             }
           }
-        ],
-      },
-      // Handle `.jsx` files.
-      {
-        test: /\.jsx?$/,
-        exclude: /node_modules/,
-        use: [
+        }
+      );
+    });
+  }
+}
 
-          // Spawns multiple processes and split work between them. This makes faster build.
-          // @see https://webpack.js.org/loaders/thread-loader/
-          {
-            loader: 'thread-loader',
+export function createBuildConfig(mode, options = {}) {
+  const { rootDir, srcDir, outputDir, nodeModulesDir } = getProjectPaths(options);
+  const isProduction = mode === 'production';
+  const clean = options.clean ?? false;
+  const relativeRoot = path.relative(outputDir, rootDir);
+  if (clean && (relativeRoot === '' ||
+      relativeRoot !== '..' && !relativeRoot.startsWith(`..${path.sep}`) && !path.isAbsolute(relativeRoot))) {
+    throw new Error('outputDir must not clean the project root or an ancestor.');
+  }
+  const colorschemesDir = path.join(srcDir, 'styles', 'colorschemes');
+  const schemeEntries = fs.existsSync(colorschemesDir)
+    ? Object.fromEntries(fs.readdirSync(colorschemesDir)
+      .filter((file) => file.endsWith('.scss'))
+      .map((file) => [`colorschemes/${file.slice(0, -5)}`, path.join(colorschemesDir, file)]))
+    : {};
+
+  return {
+    name: mode,
+    mode,
+    context: rootDir,
+    entry: options.entry === undefined
+      ? { index: path.join(srcDir, 'scripts', 'index.js'), ...schemeEntries }
+      : options.entry,
+    stats: { children: false },
+    devtool: isProduction ? false : 'source-map',
+    output: {
+      path: outputDir,
+      filename: isProduction ? '[name].min.js' : '[name].js',
+      clean,
+      module: true,
+      library: { type: 'module' },
+    },
+    experiments: { outputModule: true },
+    externals: {
+      react: 'react',
+      'react-dom': 'react-dom',
+      'react/jsx-runtime': 'react/jsx-runtime',
+      'react/jsx-dev-runtime': 'react/jsx-dev-runtime',
+    },
+    resolve: createSharedResolve({ srcDir }),
+    module: {
+      rules: [
+        {
+          test: /\.jsx?$/i,
+          exclude: [/node_modules/, /\.stories\.jsx?$/i],
+          use: {
+            loader: require.resolve('babel-loader'),
             options: {
-              workers: - 1,
+              presets: [
+                [require.resolve('@babel/preset-env'), { targets: 'defaults' }],
+                [require.resolve('@babel/preset-react'), {
+                  runtime: 'automatic',
+                  development: !isProduction,
+                }],
+              ],
             },
           },
-
-          // Transpiles JavaScript files using Babel. Translates newer syntax with less support
-          // into older syntax with more support so the project can use newer syntax and have
-          // them automatically translated into older syntax for compatibility suppoert.
-          // @see https://www.npmjs.com/package/babel-loader
-          // @see https://babeljs.io/
-          {
-            loader: 'babel-loader',
-            options: {
-              compact: false,
-              presets: [
-
-                // Preset that adds configuration for handling latest JavaScript syntax.
-                // @see https://babeljs.io/docs/en/babel-preset-env
-                ['@babel/preset-env', {
-                  modules: false,
-                  targets: '> 5%',
-                }],
-
-                // Preset that added configuration for handling react & JSX.
-                // @see https://babeljs.io/docs/en/babel-preset-react
-                '@babel/preset-react',
-              ],
-              plugins: [
-                // Transform class properties syntax.
-                // @see https://babeljs.io/docs/en/babel-plugin-proposal-class-properties
-                '@babel/plugin-transform-class-properties',
-              ],
-              cacheDirectory: false,
+        },
+        ...getSharedModuleRules({
+          html: { rootDir: srcDir },
+          scss: {
+            srcDir,
+            nodeModulesDir,
+            extractLoader: MiniCssExtractPlugin.loader,
+            sassOptions: {
+              sassOptions: { style: isProduction ? 'compressed' : 'expanded' },
             },
-          }
-        ]
-      },
-    ]
-  },
-  
-  /**
-   * Turn off caching of generated modules and chunks.
-   * @see https://webpack.js.org/configuration/cache/
-   */
-  cache: false,
+          },
+        }),
+      ],
+    },
+    optimization: {
+      minimize: isProduction,
+      minimizer: isProduction ? [
+        new TerserPlugin({
+          extractComments: false,
+          terserOptions: {
+            compress: { passes: 2 },
+            format: { comments: false },
+          },
+        }),
+        new CssMinimizerPlugin({
+          test: /\.min\.css$/i,
+          minimizerOptions: {
+            preset: ['default', { discardComments: { removeAll: true } }],
+          },
+        }),
+      ] : [],
+    },
+    plugins: [
+      new MiniCssExtractPlugin({ filename: isProduction ? '[name].min.css' : '[name].css' }),
+      new RemoveEmptySchemeScriptsPlugin(),
+    ],
+  };
+}
 
-  /**
-   * Stats Configuration
-   * @see https://webpack.js.org/configuration/stats/
-   */
-  stats: {
-    errors: true,
-    errorDetails: true,
-  },
-
-
-  /**
-   * Performance Configuration
-   * Throw hints when asset size exceeds the specified limit for production.
-   * 
-   * @see https://webpack.js.org/configuration/performance/
-   */
-  performance: {
-    maxAssetSize: 350000,
-    maxEntrypointSize: 500000,
-    hints: isProduction ? 'warning' : false,
-  },
-
-  // WordPress already enqueues scripts and makes them available
-  // in global scope so those scripts don't need to be included on the bundle. For webpack
-  // to recognize those files, the global variable needs to be registered as externals.
-  // These allows global variable listed below to be imported into the module.
-  // @see https://webpack.js.org/configuration/externals/#externals
-  externals: {
-    // Third party dependencies.
-    underscore: '_',
-    jquery: 'jQuery',
-    lodash: 'lodash',
-    react: 'React',
-    'react-dom': 'ReactDOM',
-
-    // WordPress dependencies.
-    '@wordpress/hooks': ['vendor', 'wp', 'hooks'],
-    '@wordpress/i18n': ['vendor', 'wp', 'i18n'],
-  
-  },
-
-  /**
-   * DevServer is only added during 'serve' command
-   * 
-   * @see https://webpack.js.org/configuration/dev-server/
-   */
-  devServer
+export default (env = {}, argv = {}) => {
+  if (argv.mode === 'development' || argv.mode === 'production') {
+    return createBuildConfig(argv.mode, { ...env, clean: env.clean ?? true });
+  }
+  const development = createBuildConfig('development', { ...env, clean: env.clean ?? true });
+  const production = createBuildConfig('production', { ...env, clean: false });
+  production.dependencies = [development.name];
+  return [development, production];
 };
-
-export default merge( baseConfig, webpackConfig );

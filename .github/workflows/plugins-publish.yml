@@ -4,12 +4,6 @@
 name: Publish Plugins to NPM
 
 on:
-  push:
-    branches:
-      - a11y
-      - css-audit
-      - html
-      - jshint
   workflow_dispatch:
 
 permissions:
@@ -18,6 +12,7 @@ permissions:
 
 jobs:
   publish-npm:
+    if: ${{ false }}
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -31,6 +26,7 @@ jobs:
       - run: git submodule update --init
       - run: npm publish
   create-branch:
+    if: ${{ false }}
     runs-on: ubuntu-latest
     defaults:
       run:
