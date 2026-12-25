@@ -3,3 +3,4 @@
 - Track changes under `## [Unreleased]` in `CHANGELOG.md` using Keep a Changelog format. When creating a baseline, use the version from `package.json` and the current date in `YYYY-MM-DD` format.
 - Do not run project builds automatically unless explicitly requested.
 - When asked for "Conventional Commits", return copy/paste-ready commit messages only: review all current worktree changes and split them into separate Conventional Commit lines by logical change, each with an appropriate type and scope.
+- When asked to "Commit Changes", review the current worktree changes, create logically grouped commits with Conventional Commit messages, and push them to the current branch's upstream.
