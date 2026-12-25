@@ -91,7 +91,7 @@ test('an installed npm package builds two project layouts without consumer loade
     type: 'module',
     scripts: { build: 'webpack build --mode development' },
   }));
-  command(['install', '--offline', '--ignore-scripts', '--omit=dev', '--package-lock=false',
+  command(['install', '--ignore-scripts', '--omit=dev', '--package-lock=false',
     '--no-audit', '--no-fund', path.join(root, packed.filename)], consumer);
   const consumerRequire = createRequire(path.join(consumer, 'package.json'));
   assert.ok(fs.existsSync(path.join(consumer, 'node_modules/.bin/webpack')));
