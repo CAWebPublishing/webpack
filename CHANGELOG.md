@@ -4,10 +4,14 @@ Notable changes follow [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Fixed
+- Allow the package-consumption test to fetch dependencies when npm's cache is empty.
+
 ### Removed
 - Remove the unused `.distignore`; npm package contents are controlled by the `files` list.
 
 ### Added
+- Document the "Commit Changes" workflow for Conventional Commits and pushing to the current upstream branch.
 - Add repository Copilot instructions for tests, changelogs, builds, and Conventional Commit messages.
 - Provide `copy-webpack-plugin` as a dependency and public `CopyWebpackPlugin` export for opt-in consumer configurations without enabling it in the base.
 - Version the portable configuration as 3.0.0 to distinguish its API from the previous 2.x package.
