@@ -107,3 +107,15 @@ package. `createStorybookWebpackFinal` also accepts `rootDir` and `srcDir`.
 ```bash
 npm test
 ```
+
+## Publishing
+
+The GitHub Actions workflow runs tests for pushes to `main` and pull requests.
+After tests pass on `main`, it publishes the package to npm and creates a GitHub
+Release for that commit. Prerelease versions use the npm `beta` tag and are
+marked as GitHub prereleases; stable versions use `latest`. Publishing requires
+npm trusted publishing configured for the workflow.
+
+Each publish requires a new package version; npm rejects versions that already
+exist. If npm publishing succeeds but GitHub Release creation fails, rerun the
+failed release job rather than publishing the version again.

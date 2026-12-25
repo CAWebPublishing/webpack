@@ -21,7 +21,7 @@ Notable changes follow [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Explicit ordering for dual builds and protection against cleaning the project root.
 
 ### Changed
-- Test pushes and pull requests before publishing only on matching GitHub releases; remove automatic version branch creation.
+- Test pushes and pull requests; on pushes to main, publish to npm with a beta tag for prereleases and create a GitHub release after successful publication.
 - Disable the legacy plugin publishing workflow while retaining its configuration.
 - Provide Webpack and Webpack CLI as dependencies instead of requiring a Webpack peer and a separately installed CLI.
 
