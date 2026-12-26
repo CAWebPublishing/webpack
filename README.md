@@ -15,6 +15,29 @@ available to project scripts; other package managers or installation layouts may
 require directly declaring Webpack and Webpack CLI to expose their executables or
 avoid duplicate versions.
 
+### HTML includes and templates
+
+HTML files can include files relative to the project's source directory:
+
+```html
+<include src="partials/greeting.html" locals='{"name":"Danny","show":true}'></include>
+```
+
+The included file can use Handlebars when `locals` contains JSON:
+
+```html
+{{#if show}}<p>Hello, {{name}}!</p>{{/if}}
+```
+
+Includes can be nested and are watched for changes. JSON locals can also be
+placed inside the `<include>` element. Without locals, included content is left
+unrendered so its template expressions remain intact. Missing files, invalid
+JSON, and circular includes fail the build.
+
+This replaces PostHTML expressions: use Handlebars blocks such as `{{#if}}`
+and `{{#each}}` instead of `<if>` and `<each>`. Arbitrary JavaScript expressions
+in `{{ ... }}` are not supported; prepare values in the locals instead.
+
 ### npm install scripts
 
 Sass optionally uses `@parcel/watcher`, which has an install script. npm 12
@@ -84,6 +107,9 @@ Entries containing JavaScript, styles with JavaScript exports (such as CSS
 modules), and style entries needed by another entry through `dependOn` retain
 their scripts. This package does not supply React, Bootstrap, or Divi runtime
 packages.
+
+Production CSS uses Webpack's native CSS minifier, including optimization of
+embedded SVG data URLs. Minified output may differ from earlier cssnano output.
 
 ## Named exports
 

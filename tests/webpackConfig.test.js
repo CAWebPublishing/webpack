@@ -8,6 +8,7 @@ import { pathToFileURL } from 'node:url';
 import test from 'node:test';
 import createConfig, {
   createBuildConfig,
+  createHtmlRule,
   createSharedResolve,
   createStorybookWebpackFinal,
 } from '../webpack.config.js';
@@ -43,6 +44,101 @@ async function build(webpack, configs) {
     await new Promise((resolve, reject) => compiler.close((error) => error ? reject(error) : resolve()));
   }
 }
+
+test('HTML includes support nested files and Handlebars locals', async (t) => {
+  const root = fixture(t);
+  const src = path.join(root, 'src');
+  const webpack = createRequire(import.meta.url)('webpack');
+  const template = path.join(src, 'template.html');
+  const card = path.join(src, 'partials/card.html');
+  const footer = path.join(src, 'partials/footer.html');
+  write(template, `<main><include src="partials/card.html" locals='{"name":"<Danny>","show":true,"items":["one","two"]}'></include></main>`);
+  write(card, '<h1>{{name}}</h1>{{#if show}}<ul>{{#each items}}<li>{{this}}</li>{{/each}}</ul>{{/if}}<include src="partials/footer.html"></include>');
+  write(footer, '<footer>Footer</footer>');
+  write(path.join(src, 'scripts/index.js'), "import html from '../template.html';\nconsole.log(html);\n");
+  const dependencies = [];
+  const process = createHtmlRule({ rootDir: src }).use[0].options.preprocessor;
+  const output = process(fs.readFileSync(template, 'utf8'), {
+    resourcePath: template,
+    addDependency: (file) => dependencies.push(file),
+    addMissingDependency: () => assert.fail('Unexpected missing dependency'),
+  });
+  assert.equal(output, '<main><h1>&lt;Danny&gt;</h1><ul><li>one</li><li>two</li></ul><footer>Footer</footer></main>');
+  assert.deepEqual(dependencies, [card, footer]);
+
+  write(footer, '<p>{{{name}}}</p>');
+  assert.equal(
+    process('<include src="partials/footer.html">{"name":"<b>Hi</b>"}</include>', {
+      resourcePath: template, addDependency() {}, addMissingDependency() {},
+    }),
+    '<p><b>Hi</b></p>',
+  );
+  assert.equal(
+    process('<include src="partials/footer.html"/>', {
+      resourcePath: template, addDependency() {}, addMissingDependency() {},
+    }),
+    '<p>{{{name}}}</p>',
+  );
+  write(footer, '<footer>Footer</footer>');
+
+  const config = createBuildConfig('development', { rootDir: root });
+  await build(webpack, config);
+  const bundle = fs.readFileSync(path.join(root, 'build/index.js'), 'utf8');
+  assert.match(bundle, /&lt;Danny&gt;/);
+  assert.match(bundle, /<footer>Footer<\/footer>/);
+  assert.doesNotMatch(bundle, /<include /);
+});
+
+test('HTML includes report missing files, invalid locals and cycles', (t) => {
+  const root = fixture(t);
+  const template = path.join(root, 'template.html');
+  const include = path.join(root, 'include.html');
+  write(template, '');
+  write(include, '<include src="template.html"></include>');
+  const missing = [];
+  const process = createHtmlRule({ rootDir: root }).use[0].options.preprocessor;
+  const context = {
+    resourcePath: template,
+    addDependency() {},
+    addMissingDependency: (file) => missing.push(file),
+  };
+  assert.throws(() => process('<include src="missing.html"></include>', context), /Included file not found/);
+  assert.deepEqual(missing, [path.join(root, 'missing.html')]);
+  assert.throws(() => process('<include src="include.html" locals="not-json"></include>', context), /Invalid include locals/);
+  assert.throws(() => process('<include src="include.html"></include>', context), /Circular HTML include/);
+});
+
+test('production CSS is minified with embedded SVGs and no license sidecars', async (t) => {
+  const root = fixture(t);
+  const webpack = createRequire(import.meta.url)('webpack');
+  const svg = '<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"><rect width="10" height="10" fill="#ff0000"/></svg>';
+  write(path.join(root, 'src/scripts/index.js'), "import '../styles/sample.scss';\n");
+  write(path.join(root, 'src/styles/sample.scss'), [
+    '// scss-docs-start fixture-minify',
+    '/*! fixture license */',
+    `.sample { color: #ff0000; margin: 0px 0px; background-image: url("data:image/svg+xml,${encodeURIComponent(svg)}"); }`,
+    '.external { background-image: url("./marker.svg"); }',
+    '// scss-docs-end fixture-minify',
+  ].join('\n'));
+  write(path.join(root, 'src/styles/marker.svg'), svg);
+  await build(webpack, createConfig({ rootDir: root }));
+
+  const output = path.join(root, 'build');
+  const development = fs.readFileSync(path.join(output, 'index.css'), 'utf8');
+  const production = fs.readFileSync(path.join(output, 'index.min.css'), 'utf8');
+  assert.ok(production.length < development.length);
+  assert.doesNotMatch(production, /\/\*|fixture license/);
+  assert.match(production, /color:red/);
+  assert.match(production, /margin:0/);
+  const embedded = production.match(/url\((["']?)(data:image\/svg\+xml[^"')]+)\1\)/);
+  assert.ok(embedded, 'expected an embedded SVG data URL');
+  const decoded = decodeURIComponent(embedded[2].slice(embedded[2].indexOf(',') + 1));
+  assert.match(decoded, /<svg\b/);
+  assert.match(decoded, /(?:<rect\b|<path\b)/);
+  assert.equal(fs.readFileSync(path.join(output, 'fonts/marker.svg'), 'utf8'), svg);
+  assert.equal(fs.existsSync(path.join(output, 'index.min.css.LICENSE.txt')), false);
+  assert.equal(fs.existsSync(path.join(output, 'index.min.css.map')), false);
+});
 
 test('CSS-only entries emit styles without removing JavaScript entries, exports or dependencies', async (t) => {
   const root = fixture(t);
