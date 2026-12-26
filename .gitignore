@@ -10,6 +10,8 @@ build/
 # we can add this back once we've fully tested
 .github/*
 !.github/copilot-instructions.md
+!.github/workflows/
+!.github/scripts/
 
 # Logs
 logs/

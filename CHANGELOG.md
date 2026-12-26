@@ -11,8 +11,7 @@ Notable changes follow [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Remove the unused `.distignore`; npm package contents are controlled by the `files` list.
 
 ### Added
-- Document the "Commit Changes" workflow for Conventional Commits and pushing to the current upstream branch.
-- Add repository Copilot instructions for tests, changelogs, builds, and Conventional Commit messages.
+- Add repository Copilot instructions for tests, changelogs, and builds.
 - Provide `copy-webpack-plugin` as a dependency and public `CopyWebpackPlugin` export for opt-in consumer configurations without enabling it in the base.
 - Version the portable configuration as 3.0.0 to distinguish its API from the previous 2.x package.
 - Portable project-root, source, output, and entry options for the shared configuration.
@@ -21,6 +20,11 @@ Notable changes follow [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Explicit ordering for dual builds and protection against cleaning the project root.
 
 ### Changed
+- Approve the reviewed Parcel watcher install script for this project and document npm's consumer-side approval policy.
+- Bump the package version to 3.1.0.
+- Remove JavaScript stubs for CSS-only entries throughout the shared build, not just color schemes.
+- Create a version-named branch after publishing, without changing an existing branch.
+- Name the npm publishing workflow `publish.yml` consistently with shared tooling and allow Git to track workflows.
 - Test pushes and pull requests; on pushes to main, publish to npm with a beta tag for prereleases and create a GitHub release after successful publication.
 - Disable the legacy plugin publishing workflow while retaining its configuration.
 - Provide Webpack and Webpack CLI as dependencies instead of requiring a Webpack peer and a separately installed CLI.
