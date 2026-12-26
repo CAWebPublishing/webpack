@@ -2,10 +2,12 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { createRequire } from 'node:module';
 import MiniCssExtractPlugin from 'mini-css-extract-plugin';
-import posthtmlInclude from 'posthtml-include';
-import CssMinimizerPlugin from 'css-minimizer-webpack-plugin';
+import Handlebars from 'handlebars';
+import parse5 from 'parse5';
+import MinimizerPlugin from 'minimizer-webpack-plugin';
 import TerserPlugin from 'terser-webpack-plugin';
 import * as sass from 'sass';
+import webpack from 'webpack';
 
 export { default as CopyWebpackPlugin } from 'copy-webpack-plugin';
 
@@ -33,18 +35,78 @@ export function createSharedResolve({ srcDir = getProjectPaths().srcDir, extraAl
   };
 }
 
+function expandHtmlIncludes(source, loaderContext, rootDir, activeFiles) {
+  const tree = parse5.parseFragment(source, { sourceCodeLocationInfo: true });
+  const includes = [];
+
+  function collect(node) {
+    if (node.tagName === 'include') {
+      const location = node.sourceCodeLocation;
+      const selfClosing = /\/\s*>$/.test(source.slice(location.startOffset, location.startTag.endOffset));
+      if (!selfClosing && !location.endTag) {
+        throw new Error(`Unclosed include in ${loaderContext.resourcePath}`);
+      }
+      includes.push({
+        node,
+        start: location.startOffset,
+        end: selfClosing ? location.startTag.endOffset : location.endOffset,
+      });
+      if (!selfClosing) return;
+    }
+    for (const child of node.childNodes || []) collect(child);
+    if (node.content) collect(node.content);
+  }
+  collect(tree);
+  includes.sort((a, b) => a.start - b.start);
+
+  let result = '';
+  let previous = 0;
+  for (const { node, start, end } of includes) {
+    const attributes = Object.fromEntries(node.attrs.map(({ name, value }) => [name, value]));
+    if (!attributes.src) throw new Error(`Include requires a src in ${loaderContext.resourcePath}`);
+    const file = path.resolve(rootDir, attributes.src);
+    if (!fs.existsSync(file)) {
+      loaderContext.addMissingDependency(file);
+      throw new Error(`Included file not found: ${file}`);
+    }
+    const realFile = fs.realpathSync(file);
+    if (activeFiles.has(realFile)) throw new Error(`Circular HTML include: ${file}`);
+    loaderContext.addDependency(file);
+    let content = fs.readFileSync(file, 'utf8');
+    const location = node.sourceCodeLocation;
+    const body = location.endTag
+      ? source.slice(location.startTag.endOffset, location.endTag.startOffset).trim()
+      : '';
+    const locals = attributes.locals || body;
+    if (locals) {
+      let data;
+      try {
+        data = JSON.parse(locals);
+      } catch (error) {
+        throw new Error(`Invalid include locals for ${file}: ${error.message}`, { cause: error });
+      }
+      content = Handlebars.compile(content)(data);
+    }
+    const nextActive = new Set(activeFiles);
+    nextActive.add(realFile);
+    result += source.slice(previous, start) +
+      expandHtmlIncludes(content, loaderContext, rootDir, nextActive);
+    previous = end;
+  }
+  return result + source.slice(previous);
+}
+
 export function createHtmlRule({ rootDir = getProjectPaths().srcDir } = {}) {
   return {
     test: /\.html$/i,
     use: [
       {
         loader: require.resolve('html-loader'),
-        options: { esModule: false },
-      },
-      {
-        loader: require.resolve('posthtml-loader'),
         options: {
-          plugins: [posthtmlInclude({ root: rootDir })],
+          esModule: false,
+          preprocessor: (source, loaderContext) =>
+            expandHtmlIncludes(source, loaderContext, path.resolve(rootDir),
+              new Set([fs.realpathSync(loaderContext.resourcePath)])),
         },
       },
     ],
@@ -295,10 +357,13 @@ export function createBuildConfig(mode, options = {}) {
             format: { comments: false },
           },
         }),
-        new CssMinimizerPlugin({
+        new MinimizerPlugin({
           test: /\.min\.css$/i,
+          minify: webpack.css.cssMinify,
           minimizerOptions: {
-            preset: ['default', { discardComments: { removeAll: true } }],
+            comments: false,
+            extractComments: false,
+            svg: true,
           },
         }),
       ] : [],

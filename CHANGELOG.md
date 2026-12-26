@@ -20,6 +20,9 @@ Notable changes follow [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Explicit ordering for dual builds and protection against cleaning the project root.
 
 ### Changed
+- Bump the package version to 3.2.0.
+- Use Webpack's native CSS minifier instead of css-minimizer-webpack-plugin and its cssnano/SVGO dependency chain.
+- Replace PostHTML includes with html-loader preprocessing and Handlebars templates; migrate PostHTML-specific expressions and control tags to Handlebars syntax.
 - Approve the reviewed Parcel watcher install script for this project and document npm's consumer-side approval policy.
 - Bump the package version to 3.1.0.
 - Remove JavaScript stubs for CSS-only entries throughout the shared build, not just color schemes.
