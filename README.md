@@ -15,6 +15,18 @@ available to project scripts; other package managers or installation layouts may
 require directly declaring Webpack and Webpack CLI to expose their executables or
 avoid duplicate versions.
 
+### npm install scripts
+
+Sass optionally uses `@parcel/watcher`, which has an install script. npm 12
+blocks dependency install scripts unless the installing project approves them;
+the approval in this repository does not apply to consuming projects. The
+watcher may work without running its script when a prebuilt binary is available.
+
+To review pending scripts in your project, run `npm install-scripts ls`. If you
+decide to approve the watcher after reviewing it, run
+`npm install-scripts approve @parcel/watcher`. npm records the approved version
+in your project's `package.json`; future versions may require another review.
+
 ## Project configuration
 
 ```js
@@ -66,8 +78,12 @@ compiler. Both asset sets remain in the output directory:
   or license sidecars.
 
 The existing React externals, ES-module output, aliases, asset rules, and default
-color-scheme discovery are retained. Color-scheme scripts are removed, leaving
-their CSS. This package does not supply React, Bootstrap, or Divi runtime packages.
+color-scheme discovery are retained. CSS-only entries, including custom CSS or
+SCSS entries, emit stylesheets without unnecessary JavaScript entry scripts.
+Entries containing JavaScript, styles with JavaScript exports (such as CSS
+modules), and style entries needed by another entry through `dependOn` retain
+their scripts. This package does not supply React, Bootstrap, or Divi runtime
+packages.
 
 ## Named exports
 
@@ -112,9 +128,11 @@ npm test
 
 The GitHub Actions workflow runs tests for pushes to `main` and pull requests.
 After tests pass on `main`, it publishes the package to npm and creates a GitHub
-Release for that commit. Prerelease versions use the npm `beta` tag and are
+Release and a version-named branch for that commit. Existing version branches
+are left unchanged. Prerelease versions use the npm `beta` tag and are
 marked as GitHub prereleases; stable versions use `latest`. Publishing requires
-npm trusted publishing configured for the workflow.
+npm trusted publishing configured for the `publish.yml` workflow, with direct
+`npm publish` allowed.
 
 Each publish requires a new package version; npm rejects versions that already
 exist. If npm publishing succeeds but GitHub Release creation fails, rerun the

@@ -44,6 +44,60 @@ async function build(webpack, configs) {
   }
 }
 
+test('CSS-only entries emit styles without removing JavaScript entries, exports or dependencies', async (t) => {
+  const root = fixture(t);
+  const webpack = createRequire(import.meta.url)('webpack');
+  write(path.join(root, 'src/styles/icon.css'), '.icon { color: red; }\n');
+  write(path.join(root, 'src/styles/classes.module.css'), '.example { color: green; }\n');
+  write(path.join(root, 'src/styles/theme.scss'),
+    '// scss-docs-start fixture-theme\n.theme { color: blue; }\n// scss-docs-end fixture-theme\n');
+  write(path.join(root, 'src/scripts/index.js'),
+    "import '../styles/icon.css';\nconsole.log('keep JavaScript');\n");
+
+  const configs = createConfig({
+    rootDir: root,
+    entry: {
+      'icon-library': './src/styles/icon.css?icons',
+      'nested/theme': ['./src/styles/icon.css', './src/styles/theme.scss'],
+      'colorschemes/script': './src/scripts/index.js',
+      classes: './src/styles/classes.module.css',
+      mixed: ['./src/styles/theme.scss', './src/scripts/index.js'],
+      shared: './src/styles/theme.scss',
+      dependent: { import: './src/scripts/index.js', dependOn: 'shared' },
+    },
+  });
+  await build(webpack, configs);
+
+  const output = path.join(root, 'build');
+  for (const name of ['icon-library', 'nested/theme']) {
+    for (const suffix of ['.css', '.min.css']) {
+      assert.ok(fs.existsSync(path.join(output, `${name}${suffix}`)), `${name}${suffix}`);
+    }
+    for (const suffix of ['.js', '.js.map', '.min.js', '.min.js.map']) {
+      assert.equal(fs.existsSync(path.join(output, `${name}${suffix}`)), false, `${name}${suffix}`);
+    }
+  }
+  for (const name of ['colorschemes/script', 'classes', 'mixed', 'shared', 'dependent']) {
+    for (const suffix of ['.js', '.min.js']) {
+      assert.ok(fs.existsSync(path.join(output, `${name}${suffix}`)), `${name}${suffix}`);
+    }
+  }
+  assert.match(fs.readFileSync(path.join(output, 'classes.min.js'), 'utf8'), /example/);
+
+  const hashed = createBuildConfig('development', {
+    rootDir: root,
+    outputDir: 'hashed',
+    entry: { 'icon-library': './src/styles/icon.css', index: './src/scripts/index.js' },
+  });
+  hashed.output.filename = 'scripts/[name]-[contenthash].js';
+  await build(webpack, hashed);
+  const scripts = fs.readdirSync(path.join(root, 'hashed/scripts'));
+  assert.ok(scripts.some((name) => /^index-.*\.js$/.test(name)));
+  assert.ok(scripts.some((name) => /^index-.*\.js\.map$/.test(name)));
+  assert.ok(scripts.every((name) => !name.startsWith('icon-library-')));
+  assert.ok(fs.existsSync(path.join(root, 'hashed/icon-library.css')));
+});
+
 test('project paths and helper defaults follow the consumer, not the package directory', async (t) => {
   const root = fixture(t);
   const previous = process.cwd();
