@@ -173,19 +173,40 @@ export function createStorybookWebpackFinal(options = {}) {
   };
 }
 
-class RemoveEmptySchemeScriptsPlugin {
+class RemoveStyleEntryScriptsPlugin {
   apply(compiler) {
-    compiler.hooks.thisCompilation.tap('RemoveEmptySchemeScriptsPlugin', (compilation) => {
+    compiler.hooks.thisCompilation.tap('RemoveStyleEntryScriptsPlugin', (compilation) => {
       compilation.hooks.processAssets.tap(
         {
-          name: 'RemoveEmptySchemeScriptsPlugin',
+          name: 'RemoveStyleEntryScriptsPlugin',
           stage: compiler.webpack.Compilation.PROCESS_ASSETS_STAGE_OPTIMIZE_INLINE,
         },
         (assets) => {
-          for (const filename of Object.keys(assets)) {
-            if (/^colorschemes\/.+\.js(\.map)?$/.test(filename) || /\.LICENSE\.txt$/i.test(filename)) {
-              compilation.deleteAsset(filename);
+          const dependedOn = new Set(
+            [...compilation.entries.values()].flatMap(({ options }) => options.dependOn || [])
+          );
+          for (const [name, entry] of compilation.entries) {
+            if (dependedOn.has(name) || !entry.dependencies.length ||
+                !entry.dependencies.every((dependency) => {
+                  const module = compilation.moduleGraph.getModule(dependency);
+                  if (!module || !/\.s?css(?:[?#]|$)/i.test(module.resource || '')) return false;
+                  const exports = compilation.moduleGraph.getExportsInfo(module).getProvidedExports();
+                  return Array.isArray(exports) && exports.length === 0;
+                })) {
+              continue;
             }
+            const entrypoint = compilation.entrypoints.get(name);
+            const chunk = entrypoint?.getEntrypointChunk();
+            if (!chunk || [...compilation.entrypoints.values()].some((other) =>
+              other !== entrypoint && other.chunks.includes(chunk))) {
+              continue;
+            }
+            for (const filename of chunk.files) {
+              if (/\.[cm]?js$/i.test(filename)) compilation.deleteAsset(filename);
+            }
+          }
+          for (const filename of Object.keys(assets)) {
+            if (/\.LICENSE\.txt$/i.test(filename)) compilation.deleteAsset(filename);
           }
         }
       );
@@ -284,7 +305,7 @@ export function createBuildConfig(mode, options = {}) {
     },
     plugins: [
       new MiniCssExtractPlugin({ filename: isProduction ? '[name].min.css' : '[name].css' }),
-      new RemoveEmptySchemeScriptsPlugin(),
+      new RemoveStyleEntryScriptsPlugin(),
     ],
   };
 }
