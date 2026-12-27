@@ -11,6 +11,7 @@ Notable changes follow [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Remove the unused `.distignore`; npm package contents are controlled by the `files` list.
 
 ### Added
+- Cache development and production compilation separately on disk, tracking shared and project configurations and dependency manifests for invalidation across build processes.
 - Add repository Copilot instructions for tests, changelogs, and builds.
 - Provide `copy-webpack-plugin` as a dependency and public `CopyWebpackPlugin` export for opt-in consumer configurations without enabling it in the base.
 - Version the portable configuration as 3.0.0 to distinguish its API from the previous 2.x package.

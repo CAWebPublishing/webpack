@@ -111,6 +111,25 @@ packages.
 Production CSS uses Webpack's native CSS minifier, including optimization of
 embedded SVG data URLs. Minified output may differ from earlier cssnano output.
 
+### Persistent build cache
+
+Development and production use separate filesystem caches under the consuming
+project's `node_modules/.cache/caweb-webpack/`, outside the default `build/`
+output. Subsequent builds reuse unchanged compilation work, including across
+separate Webpack processes. Cold builds still perform the full compilation.
+
+The cache tracks the shared configuration and package manifest, existing project
+`webpack.config.js`, `.cjs`, and `.mjs` configurations, the project manifest, and
+npm, pnpm, or Yarn lockfiles. Source dependencies are tracked by Webpack and its
+loaders. When adding custom configuration files, include them in
+`cache.buildDependencies.config` in the final Webpack configuration.
+
+Keep the cache directory outside custom output directories that are cleaned.
+Projects can override standard Webpack `cache` settings or set `cache: false`.
+CI can restore this directory between runs; key the saved cache by operating
+system, Node version, and dependency lockfile. Webpack validates restored cache
+dependencies before reusing compilation results.
+
 ## Named exports
 
 `createBuildConfig(mode, options)` creates one configuration; its `clean` default
