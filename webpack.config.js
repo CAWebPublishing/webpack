@@ -4,16 +4,26 @@ import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import MiniCssExtractPlugin from 'mini-css-extract-plugin';
 import Handlebars from 'handlebars';
-import parse5 from 'parse5';
+import * as parse5 from 'parse5';
 import MinimizerPlugin from 'minimizer-webpack-plugin';
 import TerserPlugin from 'terser-webpack-plugin';
 import * as sass from 'sass';
 import webpack from 'webpack';
+import RemoveStyleEntryScriptsPlugin from './plugins/remove-empty-scripts/index.js';
 
 export { default as CopyWebpackPlugin } from 'copy-webpack-plugin';
 
 const require = createRequire(import.meta.url);
 
+/**
+ * Resolve the consumer's project directories to absolute paths.
+ *
+ * @param {object} [options={}] Project directory options.
+ * @param {string} [options.rootDir=process.cwd()] Consumer project root.
+ * @param {string} [options.srcDir='src'] Source directory, relative to the root.
+ * @param {string} [options.outputDir='build'] Output directory, relative to the root.
+ * @returns {{rootDir: string, srcDir: string, outputDir: string, nodeModulesDir: string}} Resolved paths.
+ */
 function getProjectPaths({ rootDir = process.cwd(), srcDir = 'src', outputDir = 'build' } = {}) {
   const root = path.resolve(rootDir);
   return {
@@ -24,6 +34,14 @@ function getProjectPaths({ rootDir = process.cwd(), srcDir = 'src', outputDir = 
   };
 }
 
+/**
+ * Create the aliases and extensions shared by Webpack and Storybook.
+ *
+ * @param {object} [options={}] Resolve options.
+ * @param {string} [options.srcDir] Absolute source directory.
+ * @param {Record<string, string | string[] | false>} [options.extraAliases] Additional or overriding aliases.
+ * @returns {import('webpack').ResolveOptions} Shared resolve configuration.
+ */
 export function createSharedResolve({ srcDir = getProjectPaths().srcDir, extraAliases = {} } = {}) {
   return {
     alias: {
@@ -36,10 +54,26 @@ export function createSharedResolve({ srcDir = getProjectPaths().srcDir, extraAl
   };
 }
 
+/**
+ * Expand source-root-relative includes and optionally render their Handlebars locals.
+ *
+ * @param {string} source HTML to process.
+ * @param {import('webpack').LoaderContext<object>} loaderContext Context used to track files.
+ * @param {string} rootDir Source root used to resolve include paths.
+ * @param {Set<string>} activeFiles Real paths in the current include chain.
+ * @returns {string} HTML with includes expanded.
+ * @throws {Error} If an include is malformed, missing, circular, or has invalid locals.
+ */
 function expandHtmlIncludes(source, loaderContext, rootDir, activeFiles) {
   const tree = parse5.parseFragment(source, { sourceCodeLocationInfo: true });
   const includes = [];
 
+  /**
+   * Collect top-level include ranges, leaving their contents for recursive expansion.
+   *
+   * @param {import('parse5').DefaultTreeAdapterMap['node']} node Parsed HTML node.
+   * @returns {void}
+   */
   function collect(node) {
     if (node.tagName === 'include') {
       const location = node.sourceCodeLocation;
@@ -67,6 +101,7 @@ function expandHtmlIncludes(source, loaderContext, rootDir, activeFiles) {
     if (!attributes.src) throw new Error(`Include requires a src in ${loaderContext.resourcePath}`);
     const file = path.resolve(rootDir, attributes.src);
     if (!fs.existsSync(file)) {
+      // Watching missing files allows a rebuild when an include is created.
       loaderContext.addMissingDependency(file);
       throw new Error(`Included file not found: ${file}`);
     }
@@ -88,6 +123,7 @@ function expandHtmlIncludes(source, loaderContext, rootDir, activeFiles) {
       }
       content = Handlebars.compile(content)(data);
     }
+    // Track real paths per branch so shared includes work but cycles do not.
     const nextActive = new Set(activeFiles);
     nextActive.add(realFile);
     result += source.slice(previous, start) +
@@ -97,12 +133,19 @@ function expandHtmlIncludes(source, loaderContext, rootDir, activeFiles) {
   return result + source.slice(previous);
 }
 
+/**
+ * Configure the package-owned HTML loader and include preprocessor.
+ *
+ * @param {object} [options={}] HTML rule options.
+ * @param {string} [options.rootDir] Source root for resolving includes.
+ * @returns {import('webpack').RuleSetRule} HTML module rule.
+ */
 export function createHtmlRule({ rootDir = getProjectPaths().srcDir } = {}) {
   return {
     test: /\.html$/i,
     use: [
       {
-        loader: require.resolve('html-loader'),
+        loader: fileURLToPath(new URL('./loaders/html-loader/index.js', import.meta.url)),
         options: {
           esModule: false,
           preprocessor: (source, loaderContext) =>
@@ -114,6 +157,16 @@ export function createHtmlRule({ rootDir = getProjectPaths().srcDir } = {}) {
   };
 }
 
+/**
+ * Create the CSS and Sass loader chain.
+ *
+ * @param {object} [options={}] Loader configuration.
+ * @param {string} [options.extractLoader] Style injection or extraction loader.
+ * @param {string} [options.srcDir] Project source directory.
+ * @param {string} [options.nodeModulesDir] Consumer node_modules directory.
+ * @param {object} [options.sassOptions] Sass loader options and optional load paths.
+ * @returns {import('webpack').RuleSetRule} CSS and Sass module rule.
+ */
 export function createScssRule({
   extractLoader = require.resolve('style-loader'),
   srcDir = getProjectPaths().srcDir,
@@ -157,6 +210,11 @@ export function createScssRule({
   };
 }
 
+/**
+ * Configure emitted fonts, images, and issuer-specific SVG handling.
+ *
+ * @returns {import('webpack').RuleSetRule[]} Asset module rules.
+ */
 export function createAssetRules() {
   return [
     {
@@ -176,6 +234,12 @@ export function createAssetRules() {
       generator: { filename: 'fonts/[name][ext]' },
     },
     {
+      test: /\.svg$/i,
+      issuer: /\.html$/i,
+      type: 'asset/resource',
+      generator: { filename: 'images/[name][ext]' },
+    },
+    {
       test: /\.(bmp|png|jpe?g|gif|webp)$/i,
       type: 'asset/resource',
       generator: { filename: 'images/[name][ext]' },
@@ -183,10 +247,23 @@ export function createAssetRules() {
   ];
 }
 
+/**
+ * Import Markdown files as source strings.
+ *
+ * @returns {import('webpack').RuleSetRule} Markdown module rule.
+ */
 export function createMarkdownRule() {
   return { test: /\.md$/i, type: 'asset/source' };
 }
 
+/**
+ * Assemble the HTML, Sass, asset, and Markdown rules.
+ *
+ * @param {object} [options={}] Options forwarded to the HTML and Sass rules.
+ * @param {Parameters<typeof createHtmlRule>[0]} [options.html] HTML rule options.
+ * @param {Parameters<typeof createScssRule>[0]} [options.scss] Sass rule options.
+ * @returns {import('webpack').RuleSetRule[]} Shared module rules.
+ */
 export function getSharedModuleRules(options = {}) {
   return [
     createHtmlRule(options.html),
@@ -196,11 +273,23 @@ export function getSharedModuleRules(options = {}) {
   ];
 }
 
+/**
+ * Create a Storybook webpackFinal callback with the shared rules and aliases.
+ *
+ * @param {object} [options={}] Project paths and shared-rule overrides.
+ * @param {string} [options.rootDir] Consumer project root.
+ * @param {string} [options.srcDir] Source directory.
+ * @param {Parameters<typeof createHtmlRule>[0]} [options.html] HTML rule overrides.
+ * @param {Parameters<typeof createScssRule>[0]} [options.scss] Sass rule overrides.
+ * @param {Parameters<typeof createSharedResolve>[0]} [options.resolve] Resolve overrides.
+ * @returns {(config: import('webpack').Configuration) => Promise<import('webpack').Configuration>} Storybook callback.
+ */
 export function createStorybookWebpackFinal(options = {}) {
   return async (config) => {
     const { srcDir, nodeModulesDir } = getProjectPaths(options);
     config.module = config.module || {};
     config.module.rules = config.module.rules || [];
+    // Avoid applying Storybook's existing SVG/font rules to the shared source rules.
     config.module.rules = config.module.rules.map((rule) => {
       if (
         rule &&
@@ -236,52 +325,25 @@ export function createStorybookWebpackFinal(options = {}) {
   };
 }
 
-class RemoveStyleEntryScriptsPlugin {
-  apply(compiler) {
-    compiler.hooks.thisCompilation.tap('RemoveStyleEntryScriptsPlugin', (compilation) => {
-      compilation.hooks.processAssets.tap(
-        {
-          name: 'RemoveStyleEntryScriptsPlugin',
-          stage: compiler.webpack.Compilation.PROCESS_ASSETS_STAGE_OPTIMIZE_INLINE,
-        },
-        (assets) => {
-          const dependedOn = new Set(
-            [...compilation.entries.values()].flatMap(({ options }) => options.dependOn || [])
-          );
-          for (const [name, entry] of compilation.entries) {
-            if (dependedOn.has(name) || !entry.dependencies.length ||
-                !entry.dependencies.every((dependency) => {
-                  const module = compilation.moduleGraph.getModule(dependency);
-                  if (!module || !/\.s?css(?:[?#]|$)/i.test(module.resource || '')) return false;
-                  const exports = compilation.moduleGraph.getExportsInfo(module).getProvidedExports();
-                  return Array.isArray(exports) && exports.length === 0;
-                })) {
-              continue;
-            }
-            const entrypoint = compilation.entrypoints.get(name);
-            const chunk = entrypoint?.getEntrypointChunk();
-            if (!chunk || [...compilation.entrypoints.values()].some((other) =>
-              other !== entrypoint && other.chunks.includes(chunk))) {
-              continue;
-            }
-            for (const filename of chunk.files) {
-              if (/\.[cm]?js$/i.test(filename)) compilation.deleteAsset(filename);
-            }
-          }
-          for (const filename of Object.keys(assets)) {
-            if (/\.LICENSE\.txt$/i.test(filename)) compilation.deleteAsset(filename);
-          }
-        }
-      );
-    });
-  }
-}
-
+/**
+ * Create one development or production Webpack configuration.
+ *
+ * @param {string} mode Webpack mode.
+ * @param {object} [options={}] Consumer project and output options.
+ * @param {string} [options.rootDir] Consumer project root.
+ * @param {string} [options.srcDir] Source directory.
+ * @param {string} [options.outputDir] Output directory.
+ * @param {import('webpack').Entry} [options.entry] Explicit entries, replacing defaults.
+ * @param {boolean} [options.clean=false] Whether to clean the output directory.
+ * @returns {import('webpack').Configuration} Configuration for the requested mode.
+ * @throws {Error} If cleaning would remove the project root or an ancestor.
+ */
 export function createBuildConfig(mode, options = {}) {
   const { rootDir, srcDir, outputDir, nodeModulesDir } = getProjectPaths(options);
   const isProduction = mode === 'production';
   const clean = options.clean ?? false;
   const relativeRoot = path.relative(outputDir, rootDir);
+  // Never allow Webpack's output cleanup to remove the project root or its parents.
   if (clean && (relativeRoot === '' ||
       relativeRoot !== '..' && !relativeRoot.startsWith(`..${path.sep}`) && !path.isAbsolute(relativeRoot))) {
     throw new Error('outputDir must not clean the project root or an ancestor.');
@@ -305,6 +367,7 @@ export function createBuildConfig(mode, options = {}) {
         config: [
           fileURLToPath(import.meta.url),
           fileURLToPath(new URL('./package.json', import.meta.url)),
+          fileURLToPath(new URL('./plugins/remove-empty-scripts/index.js', import.meta.url)),
           ...['webpack.config.js', 'webpack.config.cjs', 'webpack.config.mjs',
             'package.json', 'package-lock.json', 'pnpm-lock.yaml', 'yarn.lock']
             .map((filename) => path.join(rootDir, filename))
@@ -391,12 +454,20 @@ export function createBuildConfig(mode, options = {}) {
   };
 }
 
+/**
+ * Create a single-mode configuration or ordered development and production builds.
+ *
+ * @param {Parameters<typeof createBuildConfig>[1]} [env={}] Project options.
+ * @param {{mode?: string}} [argv={}] Webpack CLI mode.
+ * @returns {import('webpack').Configuration | import('webpack').Configuration[]} Webpack configuration.
+ */
 export default (env = {}, argv = {}) => {
   if (argv.mode === 'development' || argv.mode === 'production') {
     return createBuildConfig(argv.mode, { ...env, clean: env.clean ?? true });
   }
   const development = createBuildConfig('development', { ...env, clean: env.clean ?? true });
   const production = createBuildConfig('production', { ...env, clean: false });
+  // Production runs after development without cleaning away development assets.
   production.dependencies = [development.name];
   return [development, production];
 };

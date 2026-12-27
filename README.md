@@ -15,6 +15,10 @@ available to project scripts; other package managers or installation layouts may
 require directly declaring Webpack and Webpack CLI to expose their executables or
 avoid duplicate versions.
 
+The configuration uses Sass 2, parse5 8, and Webpack CLI 8.
+Consumers upgrading from earlier versions should verify their Sass sources,
+HTML handling, and CLI configuration against these major-version changes.
+
 ### HTML includes and templates
 
 HTML files can include files relative to the project's source directory:
@@ -33,6 +37,13 @@ Includes can be nested and are watched for changes. JSON locals can also be
 placed inside the `<include>` element. Without locals, included content is left
 unrendered so its template expressions remain intact. Missing files, invalid
 JSON, and circular includes fail the build.
+
+The package-owned HTML loader resolves local asset URLs in supported HTML and
+SVG attributes through Webpack, including `srcset` candidates. Relative URLs
+are resolved from the importing HTML file after include expansion. External,
+data, and fragment URLs remain unchanged. Root-relative URLs use Webpack's
+resolver, and HTML-referenced images and SVGs are emitted under `images/`.
+Production HTML is minified.
 
 This replaces PostHTML expressions: use Handlebars blocks such as `{{#if}}`
 and `{{#each}}` instead of `<if>` and `<each>`. Arbitrary JavaScript expressions
@@ -118,10 +129,11 @@ project's `node_modules/.cache/caweb-webpack/`, outside the default `build/`
 output. Subsequent builds reuse unchanged compilation work, including across
 separate Webpack processes. Cold builds still perform the full compilation.
 
-The cache tracks the shared configuration and package manifest, existing project
-`webpack.config.js`, `.cjs`, and `.mjs` configurations, the project manifest, and
-npm, pnpm, or Yarn lockfiles. Source dependencies are tracked by Webpack and its
-loaders. When adding custom configuration files, include them in
+The cache tracks the shared configuration, its cleanup plugin and package
+manifest, existing project `webpack.config.js`, `.cjs`, and `.mjs`
+configurations, the project manifest, and npm, pnpm, or Yarn lockfiles. Source
+dependencies are tracked by Webpack and its loaders. When adding custom
+configuration files, include them in
 `cache.buildDependencies.config` in the final Webpack configuration.
 
 Keep the cache directory outside custom output directories that are cleaned.

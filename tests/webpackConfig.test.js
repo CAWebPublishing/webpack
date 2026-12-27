@@ -15,23 +15,50 @@ import createConfig, {
 
 const repository = path.resolve(import.meta.dirname, '..');
 
+/**
+ * Create a temporary project that is removed after the test.
+ *
+ * @param {import('node:test').TestContext} t Test context used for cleanup.
+ * @returns {string} Canonical fixture root path.
+ */
 function fixture(t) {
   const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'caweb-webpack-test-')));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   return root;
 }
 
+/**
+ * Write a fixture file, creating its parent directories as needed.
+ *
+ * @param {string} file Destination path.
+ * @param {string} content File contents.
+ * @returns {void}
+ */
 function write(file, content) {
   fs.mkdirSync(path.dirname(file), { recursive: true });
   fs.writeFileSync(file, content);
 }
 
+/**
+ * Run npm in a fixture and fail the test on an unsuccessful exit.
+ *
+ * @param {string[]} args npm arguments.
+ * @param {string} cwd Working directory.
+ * @returns {string} Standard output.
+ */
 function command(args, cwd) {
   const result = spawnSync('npm', args, { cwd, encoding: 'utf8', timeout: 120000 });
   assert.equal(result.status, 0, `${result.error || ''}\n${result.stdout}\n${result.stderr}`);
   return result.stdout;
 }
 
+/**
+ * Run and close a Webpack compiler, rejecting on compilation or close errors.
+ *
+ * @param {typeof import('webpack').webpack} webpack Webpack factory.
+ * @param {import('webpack').Configuration | import('webpack').Configuration[]} configs Build configuration.
+ * @returns {Promise<void>} Resolves after the compiler closes.
+ */
 async function build(webpack, configs) {
   const compiler = webpack(configs);
   try {
@@ -103,6 +130,7 @@ test('filesystem caches survive output cleaning and invalidate source and projec
   assert.notEqual(config[0].cache.name, config[1].cache.name);
   assert.equal(config[0].cache.cacheDirectory, path.join(root, 'node_modules/.cache/caweb-webpack'));
   const runner = path.join(root, 'run.mjs');
+  // A separate process on each run verifies cache persistence across compilers.
   write(runner, `
 import webpack from ${JSON.stringify(pathToFileURL(path.join(repository, 'node_modules/webpack/lib/index.js')).href)};
 import { createBuildConfig } from ${JSON.stringify(pathToFileURL(path.join(repository, 'webpack.config.js')).href)};
@@ -120,6 +148,11 @@ compiler.run((error, stats) => {
   });
 });
 `);
+  /**
+   * Run the fixture compiler and return the entry module's cache statistics.
+   *
+   * @returns {object} Entry module statistics.
+   */
   const run = () => {
     const result = spawnSync(process.execPath, [runner], { cwd: root, encoding: 'utf8', timeout: 120000 });
     assert.equal(result.status, 0, `${result.error || ''}\n${result.stdout}\n${result.stderr}`);
@@ -155,6 +188,116 @@ test('HTML includes report missing files, invalid locals and cycles', (t) => {
   assert.deepEqual(missing, [path.join(root, 'missing.html')]);
   assert.throws(() => process('<include src="include.html" locals="not-json"></include>', context), /Invalid include locals/);
   assert.throws(() => process('<include src="include.html"></include>', context), /Circular HTML include/);
+});
+
+test('HTML assets resolve through webpack after nested includes in development and production', async (t) => {
+  const root = fixture(t);
+  const src = path.join(root, 'src');
+  const webpack = createRequire(import.meta.url)('webpack');
+  write(path.join(root, 'package.json'), '{"type":"module"}');
+  write(path.join(src, 'scripts/index.js'), "import html from '../page.html'; export const markup = html;\n");
+  write(path.join(src, 'page.html'), [
+    '<main><include src="partials/card.html"></include>',
+    '<img src="https://example.test/remote.png" srcset="./small.png 1x, https://example.test/large.png 2x">',
+    '<img srcset="data:image/png;base64,AAAA 1x, ./large.png 2x">',
+    '<img srcset="./small.png 1x, ./large.png 1x">',
+    '<img src="~@src/small.png">',
+    '<img src=./small.png><img src="//cdn.test/logo.png"><img src="data:image/png;base64,AAAA">',
+    '<img src="./money$&amp;.png">',
+    '<img src="/images/served.png"><a href="./navigation.html">Navigate</a>',
+    '<img src="#fragment"><img src="{{dynamic}}">',
+    '<!-- webpackIgnore: true --><img src="./ignored.png">',
+    '</main>',
+  ].join(''));
+  write(path.join(src, 'partials/card.html'), '<include src="partials/nested.html" locals=\'{"label":"Card"}\'></include>');
+  write(path.join(src, 'partials/nested.html'), [
+    '<h1>{{label}}</h1>',
+    '<img alt="A &amp; B" src="./photo.png?size=1&amp;mode=2#view">',
+    '<img src="./icon.svg#symbol">',
+    '<source srcset="./small.png 480w, ./large.png 960w">',
+    '<link rel="icon" href="./icon.svg">',
+    '<link rel="preload" as="image" imagesrcset="./small.png 1x, ./large.png 2x">',
+    '<meta property="og:image" content="./photo.png">',
+    '<meta name="msapplication-task" content="name=Task;icon-uri=./icon.svg;action-uri=/page">',
+    '<svg><use xlink:href="./icon.svg#part"></use></svg>',
+  ].join(''));
+  write(path.join(src, 'photo.png'), 'photo image');
+  write(path.join(src, 'small.png'), 'small image');
+  write(path.join(src, 'large.png'), 'large image');
+  write(path.join(src, 'money$&.png'), 'special image');
+  write(path.join(src, 'icon.svg'), '<svg xmlns="http://www.w3.org/2000/svg"></svg>');
+  write(path.join(root, 'images/served.png'), 'root image');
+
+  for (const mode of ['development', 'production']) {
+    const config = createBuildConfig(mode, { rootDir: root, outputDir: `build-${mode}` });
+    config.output.publicPath = '/static/';
+    await build(webpack, config);
+    const output = path.join(root, `build-${mode}`);
+    const filename = path.join(output, mode === 'production' ? 'index.min.js' : 'index.js');
+    const { markup } = await import(pathToFileURL(filename).href);
+    assert.match(markup, /<h1>Card<\/h1>/);
+    assert.match(markup, /src="\/static\/images\/photo\.png#view"/);
+    assert.match(markup, /src="\/static\/images\/icon\.svg#symbol"/);
+    assert.match(markup, /srcset="\/static\/images\/small\.png 480w, \/static\/images\/large\.png 960w"/);
+    assert.match(markup, /srcset="\/static\/images\/small\.png(?: 1x)?, https:\/\/example\.test\/large\.png 2x"/);
+    assert.match(markup, /srcset="data:image\/png;base64,AAAA(?: 1x)?, \/static\/images\/large\.png 2x"/);
+    assert.match(markup, /srcset="\/static\/images\/small\.png(?: 1x)?, \/static\/images\/large\.png(?: 1x)?"/);
+    assert.match(markup, /imagesrcset="\/static\/images\/small\.png(?: 1x)?, \/static\/images\/large\.png 2x"/);
+    assert.match(markup, /src="\/static\/images\/money\$&amp;\.png"/);
+    assert.match(markup, /href="\/static\/images\/icon\.svg"/);
+    assert.match(markup, /content="\/static\/images\/photo\.png"/);
+    assert.match(markup, /content="name=Task;icon-uri=\/static\/images\/icon\.svg;action-uri=\/page"/);
+    assert.match(markup, /xlink:href="\/static\/images\/icon\.svg#part"/);
+    assert.match(markup, /src="https:\/\/example\.test\/remote\.png"/);
+    assert.match(markup, /src="\/\/cdn\.test\/logo\.png"/);
+    assert.match(markup, /src="data:image\/png;base64,AAAA"/);
+    assert.match(markup, /src="\/static\/images\/served\.png"/);
+    assert.match(markup, /src="#fragment"/);
+    assert.match(markup, /src="\{\{dynamic\}\}"/);
+    assert.match(markup, /src="\.\/ignored\.png"/);
+    assert.match(markup, /href="\.\/navigation\.html"/);
+    for (const filename of ['photo.png', 'small.png', 'large.png', 'money$&.png', 'icon.svg']) {
+      assert.equal(fs.readFileSync(path.join(output, 'images', filename), 'utf8'),
+        fs.readFileSync(path.join(src, filename), 'utf8'));
+    }
+    assert.equal(fs.readFileSync(path.join(output, 'images/served.png'), 'utf8'), 'root image');
+  }
+});
+
+test('HTML asset resolution reports missing files', async (t) => {
+  const root = fixture(t);
+  const webpack = createRequire(import.meta.url)('webpack');
+  write(path.join(root, 'src/scripts/index.js'), "import '../page.html';\n");
+  write(path.join(root, 'src/page.html'), '<img src="./missing.png">');
+  await assert.rejects(build(webpack, createBuildConfig('development', { rootDir: root })),
+    /Can't resolve '\.\/missing\.png'/);
+  write(path.join(root, 'src/page.html'), '<img srcset="./missing.png nope">');
+  await assert.rejects(build(webpack, createBuildConfig('development', { rootDir: root })),
+    /Invalid srcset descriptor "nope"/);
+  write(path.join(root, 'src/page.html'), '<img src="">');
+  await assert.rejects(build(webpack, createBuildConfig('development', { rootDir: root })),
+    /HTML asset URL must be non-empty/);
+});
+
+test('nested include changes invalidate cached HTML and emitted assets', async (t) => {
+  const root = fixture(t);
+  const webpack = createRequire(import.meta.url)('webpack');
+  const src = path.join(root, 'src');
+  write(path.join(src, 'scripts/index.js'), "import html from '../page.html'; console.log(html);\n");
+  write(path.join(src, 'page.html'), '<include src="first.html"></include>');
+  write(path.join(src, 'first.html'), '<include src="second.html"></include>');
+  const nested = path.join(src, 'second.html');
+  write(nested, '<img src="./first.png">');
+  write(path.join(src, 'first.png'), 'first');
+  write(path.join(src, 'second.png'), 'second');
+  const config = createBuildConfig('development', { rootDir: root, clean: true });
+  config.cache.cacheDirectory = path.join(root, 'cache');
+  await build(webpack, config);
+  assert.equal(fs.readFileSync(path.join(root, 'build/images/first.png'), 'utf8'), 'first');
+  write(nested, '<img src="./second.png">');
+  await build(webpack, config);
+  assert.equal(fs.readFileSync(path.join(root, 'build/images/second.png'), 'utf8'), 'second');
+  assert.equal(fs.existsSync(path.join(root, 'build/images/first.png')), false);
 });
 
 test('production CSS is minified with embedded SVGs and no license sidecars', async (t) => {
@@ -283,7 +426,8 @@ test('an installed npm package builds two project layouts without consumer loade
   const [packed] = Array.isArray(packages) ? packages : Object.values(packages);
   assert.equal(packed.name, '@caweb/webpack');
   assert.deepEqual(packed.files.map((file) => file.path).sort(),
-    ['CHANGELOG.md', 'README.md', 'package.json', 'webpack.config.js']);
+    ['CHANGELOG.md', 'README.md', 'loaders/html-loader/index.js', 'package.json',
+      'plugins/remove-empty-scripts/index.js', 'webpack.config.js']);
   const consumer = path.join(root, 'consumer');
   write(path.join(consumer, 'package.json'), JSON.stringify({
     private: true,
@@ -310,7 +454,8 @@ test('an installed npm package builds two project layouts without consumer loade
     'export const View = () => <div>Built heading</div>;',
   ].join('\n'));
   write(path.join(src, 'template.html'), '<include src="partial.html"></include>');
-  write(path.join(src, 'partial.html'), '<span>Included template</span>');
+  write(path.join(src, 'partial.html'), '<span>Included template</span><img src="./portable.png">');
+  write(path.join(src, 'portable.png'), 'portable image');
   write(path.join(src, 'note.md'), 'Portable markdown');
   write(path.join(src, 'data.json'), '{"answer":42}');
   const phpSource = '<?php // Preserve PHP contents\n';
@@ -331,6 +476,7 @@ test('an installed npm package builds two project layouts without consumer loade
   write(path.join(output, 'stale.txt'), 'Remove stale generated output');
   const configs = installed({ rootDir: consumer, srcDir: 'source', outputDir: 'build/custom' });
   for (const config of configs) {
+    // Disable consumer loader lookup to verify that package-owned paths resolve.
     config.resolveLoader = { modules: [] };
     config.plugins.push(new CopyWebpackPlugin({
       patterns: [{ from: '**/*.php', context: src }],
@@ -338,11 +484,13 @@ test('an installed npm package builds two project layouts without consumer loade
   }
   await build(webpack, configs);
   for (const filename of ['index.js', 'index.css', 'index.js.map', 'index.css.map',
-    'index.min.js', 'index.min.css', 'colorschemes/theme.css', 'colorschemes/theme.min.css', 'fonts/marker.svg']) {
+    'index.min.js', 'index.min.css', 'colorschemes/theme.css', 'colorschemes/theme.min.css', 'fonts/marker.svg',
+    'images/portable.png']) {
     assert.ok(fs.existsSync(path.join(output, filename)), filename);
   }
   assert.equal(fs.existsSync(path.join(output, 'stale.txt')), false);
   assert.equal(fs.readFileSync(path.join(output, 'modules/Example.php'), 'utf8'), phpSource);
+  assert.equal(fs.readFileSync(path.join(output, 'images/portable.png'), 'utf8'), 'portable image');
   assert.equal(fs.existsSync(path.join(output, 'colorschemes/theme.js')), false);
   assert.equal(fs.existsSync(path.join(output, 'colorschemes/theme.min.js')), false);
   const development = fs.readFileSync(path.join(output, 'index.js'), 'utf8');

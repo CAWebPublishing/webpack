@@ -21,6 +21,11 @@ Notable changes follow [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Explicit ordering for dual builds and protection against cleaning the project root.
 
 ### Changed
+- Bump the package version to 3.4.0.
+- Document the shared configuration, package-owned plugin and loader, and test helpers with JSDoc and inline comments.
+- Move the CSS-only entry cleanup plugin into `plugins/remove-empty-scripts`.
+- Bump the package version to 3.3.1 and update dependency ranges to the latest releases, including major updates to parse5, Sass, and Webpack CLI.
+- Replace html-loader with a package-owned loader in `loaders/html-loader` that expands includes and resolves HTML assets without its vulnerable parse5 dependency.
 - Bump the package version to 3.3.0.
 - Bump the package version to 3.2.0.
 - Use Webpack's native CSS minifier instead of css-minimizer-webpack-plugin and its cssnano/SVGO dependency chain.
