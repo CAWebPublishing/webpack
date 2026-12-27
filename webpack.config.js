@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { createRequire } from 'node:module';
+import { fileURLToPath } from 'node:url';
 import MiniCssExtractPlugin from 'mini-css-extract-plugin';
 import Handlebars from 'handlebars';
 import parse5 from 'parse5';
@@ -296,6 +297,21 @@ export function createBuildConfig(mode, options = {}) {
     name: mode,
     mode,
     context: rootDir,
+    cache: {
+      type: 'filesystem',
+      name: mode,
+      cacheDirectory: path.join(nodeModulesDir, '.cache', 'caweb-webpack'),
+      buildDependencies: {
+        config: [
+          fileURLToPath(import.meta.url),
+          fileURLToPath(new URL('./package.json', import.meta.url)),
+          ...['webpack.config.js', 'webpack.config.cjs', 'webpack.config.mjs',
+            'package.json', 'package-lock.json', 'pnpm-lock.yaml', 'yarn.lock']
+            .map((filename) => path.join(rootDir, filename))
+            .filter((filename) => fs.existsSync(filename)),
+        ],
+      },
+    },
     entry: options.entry === undefined
       ? { index: path.join(srcDir, 'scripts', 'index.js'), ...schemeEntries }
       : options.entry,

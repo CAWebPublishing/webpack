@@ -89,6 +89,55 @@ test('HTML includes support nested files and Handlebars locals', async (t) => {
   assert.doesNotMatch(bundle, /<include /);
 });
 
+test('filesystem caches survive output cleaning and invalidate source and project configuration changes', (t) => {
+  const root = fixture(t);
+  const source = path.join(root, 'src/scripts/index.js');
+  const projectConfig = path.join(root, 'webpack.config.js');
+  write(path.join(root, 'package.json'), '{"private":true,"type":"module"}');
+  write(source, "console.log('first value');\n");
+  write(projectConfig, 'export default {};\n');
+  fs.symlinkSync(path.join(repository, 'node_modules'), path.join(root, 'node_modules'), 'dir');
+  // Keep fixture cache writes out of the repository's shared node_modules.
+  const cacheDirectory = path.join(root, 'cache');
+  const config = createConfig({ rootDir: root });
+  assert.notEqual(config[0].cache.name, config[1].cache.name);
+  assert.equal(config[0].cache.cacheDirectory, path.join(root, 'node_modules/.cache/caweb-webpack'));
+  const runner = path.join(root, 'run.mjs');
+  write(runner, `
+import webpack from ${JSON.stringify(pathToFileURL(path.join(repository, 'node_modules/webpack/lib/index.js')).href)};
+import { createBuildConfig } from ${JSON.stringify(pathToFileURL(path.join(repository, 'webpack.config.js')).href)};
+const config = createBuildConfig('development', { rootDir: ${JSON.stringify(root)}, clean: true });
+config.cache.cacheDirectory = ${JSON.stringify(cacheDirectory)};
+const compiler = webpack(config);
+compiler.run((error, stats) => {
+  compiler.close((closeError) => {
+    if (error || closeError || stats.hasErrors()) {
+      console.error(error || closeError || stats.toString({ all: false, errors: true }));
+      process.exitCode = 1;
+    } else {
+      console.log(JSON.stringify(stats.toJson({ all: false, modules: true, cachedModules: true })));
+    }
+  });
+});
+`);
+  const run = () => {
+    const result = spawnSync(process.execPath, [runner], { cwd: root, encoding: 'utf8', timeout: 120000 });
+    assert.equal(result.status, 0, `${result.error || ''}\n${result.stdout}\n${result.stderr}`);
+    assert.doesNotMatch(result.stderr, /Caching failed|Unable to snapshot/);
+    const stats = JSON.parse(result.stdout.trim());
+    return stats.modules.find((module) => module.name === './src/scripts/index.js');
+  };
+  assert.equal(run().built, true);
+  write(path.join(root, 'build/stale.txt'), 'remove me');
+  assert.equal(run().built, false);
+  assert.equal(fs.existsSync(path.join(root, 'build/stale.txt')), false);
+  write(source, "console.log('changed source value');\n");
+  assert.equal(run().built, true);
+  assert.match(fs.readFileSync(path.join(root, 'build/index.js'), 'utf8'), /changed source value/);
+  write(projectConfig, 'export default { devtool: false };\n');
+  assert.equal(run().built, true);
+});
+
 test('HTML includes report missing files, invalid locals and cycles', (t) => {
   const root = fixture(t);
   const template = path.join(root, 'template.html');
