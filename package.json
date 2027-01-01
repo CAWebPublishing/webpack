@@ -1,6 +1,6 @@
 {
   "name": "@caweb/webpack",
-  "version": "3.4.0",
+  "version": "4.0.0",
   "description": "Portable CAWebPublishing Webpack configuration",
   "type": "module",
   "main": "./webpack.config.js",
