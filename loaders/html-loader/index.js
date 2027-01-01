@@ -1,4 +1,3 @@
-import { minify } from 'html-minifier-terser';
 import * as parse5 from 'parse5';
 
 const sourceAttributes = {
@@ -38,15 +37,13 @@ const metaNames = {
   ]),
 };
 const minimizeOptions = {
-  caseSensitive: true,
-  collapseWhitespace: true,
-  conservativeCollapse: true,
-  keepClosingSlash: true,
-  minifyCSS: true,
-  minifyJS: true,
-  removeComments: true,
-  removeScriptTypeAttributes: true,
-  removeStyleLinkTypeAttributes: true,
+  keep_closing_tags: true,
+  keep_html_and_head_opening_tags: true,
+  keep_input_type_text_attr: true,
+  minify_css: true,
+  minify_js: true,
+  preserve_brace_template_syntax: true,
+  preserve_chevron_percent_template_syntax: true,
 };
 
 /**
@@ -193,7 +190,8 @@ export default async function htmlLoader(source) {
     const makePlaceholder = (value) => {
       if (!value) throw new Error('HTML asset URL must be non-empty');
       if (!isLocalUrl(value)) return value;
-      const marker = `${prefix}${imports.length}__`;
+      // The equals sign keeps asset attributes quoted during minification.
+      const marker = `${prefix}${imports.length}=__`;
       // Fragments identify part of an emitted asset, not a separate Webpack request.
       const hashAt = value.indexOf('#');
       const hash = hashAt === -1 ? '' : value.slice(hashAt);
@@ -257,11 +255,14 @@ export default async function htmlLoader(source) {
     for (const replacement of replacements.sort((a, b) => b.start - a.start)) {
       html = html.slice(0, replacement.start) + replacement.value + html.slice(replacement.end);
     }
-    if (this.mode === 'production' || !this.mode) html = await minify(html, minimizeOptions);
+    if (this.mode === 'production' || !this.mode) {
+      const { default: minifyHtml } = await import('@minify-html/node');
+      html = minifyHtml.minify(Buffer.from(html), minimizeOptions).toString();
+    }
     let output = `let html = ${JSON.stringify(html)};\n`;
     // Resolve markers at runtime so Webpack supplies emitted URLs and the public path.
     for (const { marker, request, hash } of imports) {
-      output += `html = html.replaceAll(${JSON.stringify(marker)}, () => String(require(${JSON.stringify(request)}) + ${JSON.stringify(hash)}).replace(/&/g, "&amp;").replace(/"/g, "&quot;"));\n`;
+      output += `html = html.replaceAll(${JSON.stringify(marker)}, () => String(require(${JSON.stringify(request)}) + ${JSON.stringify(hash)}).replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/'/g, "&#39;"));\n`;
     }
     callback(null, `${output}module.exports = html;\n`);
   } catch (error) {

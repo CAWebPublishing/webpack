@@ -43,7 +43,10 @@ SVG attributes through Webpack, including `srcset` candidates. Relative URLs
 are resolved from the importing HTML file after include expansion. External,
 data, and fragment URLs remain unchanged. Root-relative URLs use Webpack's
 resolver, and HTML-referenced images and SVGs are emitted under `images/`.
-Production HTML is minified.
+Production HTML is minified with `@minify-html/node`, preserving template
+expressions. Its native binaries support macOS and Linux on ARM64 and x64,
+and Windows on x64; production HTML builds require a supported platform and
+the corresponding optional platform package to be installed.
 
 This replaces PostHTML expressions: use Handlebars blocks such as `{{#if}}`
 and `{{#each}}` instead of `<if>` and `<each>`. Arbitrary JavaScript expressions

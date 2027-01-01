@@ -6,6 +6,8 @@ import { spawnSync } from 'node:child_process';
 import { createRequire } from 'node:module';
 import { pathToFileURL } from 'node:url';
 import test from 'node:test';
+import * as parse5 from 'parse5';
+import htmlLoader from '../loaders/html-loader/index.js';
 import createConfig, {
   createBuildConfig,
   createHtmlRule,
@@ -248,19 +250,67 @@ test('HTML assets resolve through webpack after nested includes in development a
     assert.match(markup, /content="\/static\/images\/photo\.png"/);
     assert.match(markup, /content="name=Task;icon-uri=\/static\/images\/icon\.svg;action-uri=\/page"/);
     assert.match(markup, /xlink:href="\/static\/images\/icon\.svg#part"/);
-    assert.match(markup, /src="https:\/\/example\.test\/remote\.png"/);
-    assert.match(markup, /src="\/\/cdn\.test\/logo\.png"/);
-    assert.match(markup, /src="data:image\/png;base64,AAAA"/);
+    assert.match(markup, /src=(?:"https:\/\/example\.test\/remote\.png"|https:\/\/example\.test\/remote\.png)(?=[\s>])/);
+    assert.match(markup, /src=(?:"\/\/cdn\.test\/logo\.png"|\/\/cdn\.test\/logo\.png)(?=[\s>])/);
+    assert.match(markup, /src=(?:"data:image\/png;base64,AAAA"|data:image\/png;base64,AAAA)(?=[\s>])/);
     assert.match(markup, /src="\/static\/images\/served\.png"/);
-    assert.match(markup, /src="#fragment"/);
-    assert.match(markup, /src="\{\{dynamic\}\}"/);
-    assert.match(markup, /src="\.\/ignored\.png"/);
-    assert.match(markup, /href="\.\/navigation\.html"/);
+    assert.match(markup, /src=(?:"#fragment"|#fragment)(?=[\s>])/);
+    assert.match(markup, /src=(?:"\{\{dynamic\}\}"|\{\{dynamic\}\})(?=[\s>])/);
+    assert.match(markup, /src=(?:"\.\/ignored\.png"|\.\/ignored\.png)(?=[\s>])/);
+    assert.match(markup, /href=(?:"\.\/navigation\.html"|\.\/navigation\.html)(?=[\s>])/);
     for (const filename of ['photo.png', 'small.png', 'large.png', 'money$&.png', 'icon.svg']) {
       assert.equal(fs.readFileSync(path.join(output, 'images', filename), 'utf8'),
         fs.readFileSync(path.join(src, filename), 'utf8'));
     }
     assert.equal(fs.readFileSync(path.join(output, 'images/served.png'), 'utf8'), 'root image');
+  }
+});
+
+test('production HTML minification preserves templates, SVG attributes and safely quoted asset URLs', async () => {
+  const source = [
+    '<main>  {{#if visible}} <img src="./logo.svg"> {{/if}} ',
+    '<meta name="msapplication-task" content="name=&quot;Task&quot;;icon-uri=./logo.svg;action-uri=/page">',
+    '<svg viewBox="0 0 1 1"><use xlink:href="./logo.svg#symbol"></use></svg>',
+    '<!-- remove me --><style>.example { color: red; }</style>',
+    '<script>const message = 1 + 2; console.log(message);</script></main>',
+  ].join('');
+  const url = `/static/a'b" c.svg`;
+  /**
+   * Run the HTML loader with a controlled resolved asset URL.
+   * @param {string} mode Webpack mode.
+   * @returns {Promise<string>} Rendered HTML.
+   */
+  const render = async (mode) => {
+    const output = await new Promise((resolve, reject) => {
+      htmlLoader.call({
+        mode,
+        getOptions: () => ({ preprocessor: (html) => html }),
+        async: () => (error, code) => error ? reject(error) : resolve(code),
+      }, source);
+    });
+    const module = { exports: '' };
+    Function('require', 'module', output)(() => url, module);
+    return module.exports;
+  };
+  const production = await render('production');
+  const development = await render('development');
+  assert.match(production, /\{\{#if visible\}\}/);
+  assert.match(production, /\{\{\/if\}\}/);
+  assert.doesNotMatch(production, /remove me/);
+  assert.match(production, /<style>\.example\{color:red\}<\/style>/);
+  assert.doesNotMatch(production, /1 \+ 2/);
+  assert.match(development, /<!-- remove me -->/);
+  for (const html of [production, development]) {
+    const main = parse5.parseFragment(html).childNodes[0];
+    const img = main.childNodes.find((node) => node.tagName === 'img');
+    const meta = main.childNodes.find((node) => node.tagName === 'meta');
+    const svg = main.childNodes.find((node) => node.tagName === 'svg');
+    const use = svg.childNodes.find((node) => node.tagName === 'use');
+    assert.equal(img.attrs.find((attr) => attr.name === 'src').value, url);
+    assert.equal(meta.attrs.find((attr) => attr.name === 'content').value,
+      `name="Task";icon-uri=${url};action-uri=/page`);
+    assert.equal(svg.attrs.find((attr) => attr.name === 'viewBox').value, '0 0 1 1');
+    assert.equal(use.attrs.find((attr) => attr.name === 'href').value, `${url}#symbol`);
   }
 });
 

@@ -21,6 +21,7 @@ Notable changes follow [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Explicit ordering for dual builds and protection against cleaning the project root.
 
 ### Changed
+- Replace `html-minifier-terser` with `@minify-html/node` for production HTML minification.
 - Bump the package version to 3.4.0.
 - Document the shared configuration, package-owned plugin and loader, and test helpers with JSDoc and inline comments.
 - Move the CSS-only entry cleanup plugin into `plugins/remove-empty-scripts`.
